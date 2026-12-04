@@ -400,7 +400,8 @@ def main():
         mfg_detail = compute_manufacturability_detail(loop.best_body)
         print(f"  总分: {mfg_detail['overall']:.3f}")
         for check_name, check_data in mfg_detail.items():
-            if check_name == "overall":
+            # 跳过非检查项: "overall" 是标量, "weights" 是权重表 (v0.4.0 新增)
+            if check_name == "overall" or not isinstance(check_data, dict) or "score" not in check_data:
                 continue
             score = check_data["score"]
             detail = check_data["detail"]

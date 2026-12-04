@@ -384,6 +384,24 @@ docker compose run forgecraft --quick
 | MuJoCo | 3.0+ | 最新 |
 | OS | Windows/Linux/Mac | Linux (CUDA) |
 
+### 验证环境（论文结果所用组合）
+
+依赖只给出区间上界，不锁死具体小版本；下列组合是论文实验实际运行并验证过的版本。
+若复现时遇到仿真行为差异，请先对齐这些版本：
+
+| 包 | 实测版本 |
+|------|------|
+| Python | 3.12.13 |
+| mujoco | 3.9.0 |
+| torch | 2.12.0+cpu |
+| numpy | 2.4.6 |
+| trimesh | 5.1.0 |
+| gymnasium | 1.3.0 |
+
+> 注意：`mujoco` 大版本升级会改变 `mjModel` 的 arena 计算方式。本项目不再输出
+> `<size>` 元素，arena 由模型自动计算（单实例约 13 MB）；若改动此处，务必重新
+> 验证并行评估不再出现 `engine error: Could not allocate memory`。
+
 ---
 
 ## 可选：标准件库

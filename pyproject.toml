@@ -25,18 +25,20 @@ classifiers = [
 
 dependencies = [
     # 仿真与强化学习
-    "torch>=2.0",
-    "numpy>=1.24",
-    "gymnasium>=0.29",
-    "mujoco>=3.0",
+    # 上界用于挡住大版本跳跃: 大版本升级曾导致仿真行为/内存分配变化,
+    # 破坏已发表结果的复现性。实测组合见 README「验证环境」。
+    "torch>=2.0,<3",
+    "numpy>=1.24,<3",
+    "gymnasium>=0.29,<2",
+    "mujoco>=3.0,<4",
     # 形态图与零件箱配置 (core 模块级导入, 缺一不可)
-    "networkx>=3.0",
-    "pyyaml>=6.0",
-    "pydantic>=2.0",
+    "networkx>=3.0,<4",
+    "pyyaml>=6.0,<7",
+    "pydantic>=2.0,<3",
     # 几何 / 网格处理 (几何生成与制造导出共用)
-    "trimesh>=4.0",
+    "trimesh>=4.0,<6",
     # trimesh 面着色导出 (导出 GLB 时走 scipy.sparse, 缺失会导致 glTF 导出失败)
-    "scipy>=1.10",
+    "scipy>=1.10,<2",
 ]
 
 [project.optional-dependencies]

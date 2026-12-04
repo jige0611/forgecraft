@@ -277,7 +277,11 @@ def _build_mjcf_impl(
 
     lines.append('<mujoco model="forgecraft_body">')
     lines.append('  <compiler angle="radian" coordinate="local"/>')
-    lines.append('  <size nconmax="2000" njmax="20000" nstack="100000000"/>')
+    # 注意: 不要写 <size>。MuJoCo 3.x 会依据 njmax / nstack 把 mjData 的 arena
+    # 一次性撑到数 GB —— nstack=1e8 实测 narena≈5.6 GB, 即使只保留 njmax=20000
+    # 也会直接编译失败。并行评估时多个实例同时分配即触发
+    # "engine error: Could not allocate memory", 该个体随后被静默记为 0 分。
+    # 省略 <size> 后 arena 由模型自动计算, 单实例约 13 MB, 可安全并行。
     lines.append("")
     lines.append("  <option>")
     lines.append('    <flag contact="enable" gravity="enable"/>')
@@ -306,11 +310,22 @@ def _build_mjcf_impl(
     lines.append("  </worldbody>")
     lines.append("")
 
+    # 只为 XML 中真实存在的 joint 生成 actuator。
+    # 之前直接遍历 body.graph.edges, 会为两类边写出 <motor joint="j_X">:
+    #   1) 固定关节 (fixed) —— _joint_xml 返回 None, 该关节根本没写入 XML
+    #   2) 从根不可达 / 落在环里的边 —— 递归时被 visited 截断, 同样没写入
+    # 二者都会让 MuJoCo 编译期报 "unknown transmission target 'j_X'", 整个个体作废。
+    _JOINTED = ("hinge", "ball", "slide", "free")  # 与 _joint_xml 支持的类型一致
     actuated_joints = []
     for u, v in body.graph.edges:
+        jname = f"j_{u}_{v}"
+        if jname not in joint_map:
+            continue
+        joint = body.get_joint(u, v)
+        if joint is None or joint.joint_type not in _JOINTED:
+            continue
         child_part = body.get_part(v)
         if child_part.params.get("actuated", 0.0) > 0.5:
-            jname = f"j_{u}_{v}"
             actuated_joints.append((jname, child_part))
 
     if actuated_joints:
