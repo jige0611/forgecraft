@@ -4,74 +4,75 @@
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-> 基于强化学习的机械形态协同进化框架  
-> RL-based Mechanical Morphology Co-Evolution Framework
+> RL-based mechanical morphology co-evolution framework  
+> 中文文档见 [README.zh-CN.md](README.zh-CN.md)
 
-**ForgeCraft** 将强化学习 (PPO + GNN) 与进化算法 (NSGA-II + MAP-Elites) 结合，自动设计、评估并优化机械形态。流水线覆盖：从零件箱生成形态 → GNN 形态编码 → PPO 策略训练 → MuJoCo 物理评估 → STL / STEP / DXF / URDF / BOM 等制造文件导出。
+**ForgeCraft** couples reinforcement learning (PPO + GNN) with evolutionary search (NSGA-II + MAP-Elites) to automatically design, evaluate and optimise mechanical morphologies. The pipeline covers: morphology generation from a part catalog → GNN morphology encoding → PPO policy training → MuJoCo physics evaluation → manufacturing export (STL / STEP / DXF / URDF / BOM).
 
-> **当前状态 (v0.4.0，研究原型)**：形态的根节点现已带自由关节（`forgecraft/simulation/builder.py` 为根 body 输出 `<freejoint/>`），位移 / 跌落 / 速度类奖励项在默认配置下可正常收到信号，搜索因此具备运动梯度。此前版本中根节点被焊死在世界坐标系，这些奖励恒为 0 —— 该缺陷的修复与实测证据见文末[已知限制](#已知限制)开头的「已修复」条目。
+> **Status (v0.4.0, research prototype)** — the root body now carries a free joint (`<freejoint/>` is emitted by `forgecraft/simulation/builder.py`). Displacement / fall / velocity reward terms therefore receive a signal under the default configuration, and the search has a locomotion gradient. In earlier versions the root was welded to the world frame, so these terms were identically zero; see the "Fixed" entry at the top of [Known limitations](#known-limitations) for the fix and the measurements that verify it.
 
 ---
 
-## 快速开始
+## Quick start
 
-### 安装
+### Installation
 
 ```bash
-# 1. 核心安装 (Python >= 3.10) — 仿真 / 形态建模 / 几何与网格处理
+# 1. Core install (Python >= 3.10) — simulation / morphology modelling / geometry & mesh handling
 pip install -e .
 
-# 2. 开发环境 (含 pytest / ruff)
+# 2. Development environment (pytest / ruff)
 pip install -e ".[dev]"
 
-# 3. (可选) GPU 仿真 (Genesis World, Python < 3.14)
+# 3. (Optional) GPU simulation (Genesis World, Python < 3.14)
 pip install -e ".[gpu]"
 
-# 4. (可选) 按需启用其他能力
-pip install -e ".[dashboard]"   # 实时 Web 看板 (fastapi + uvicorn)
-pip install -e ".[hpo]"         # 超参数优化 (optuna)
-pip install -e ".[dist]"        # Ray 分布式
-pip install -e ".[mfg]"         # 展示套件: STL 工具 + 离线渲染 (numpy-stl, matplotlib)
-pip install -e ".[deploy]"      # ONNX 跨平台部署
-pip install -e ".[analysis]"    # 有限元 / 等几何分析
+# 4. (Optional) Enable other capabilities on demand
+pip install -e ".[dashboard]"   # live web dashboard (fastapi + uvicorn)
+pip install -e ".[hpo]"         # hyper-parameter optimisation (optuna)
+pip install -e ".[dist]"        # Ray distribution
+pip install -e ".[mfg]"         # presentation suite: STL tooling + offline rendering (numpy-stl, matplotlib)
+pip install -e ".[deploy]"      # ONNX cross-platform deployment
+pip install -e ".[analysis]"    # finite element / isogeometric analysis
 
-# 5. 一键安装全部
+# 5. Everything at once
 pip install -e ".[all]"
 ```
 
-> GLB / glTF 导出依赖 `scipy`（trimesh 面着色路径），已含在核心依赖中。
-> `renders/` 下的离线渲染图依赖 `matplotlib`（`.[mfg]` 或 `.[all]`）。
+> GLB / glTF export depends on `scipy` (trimesh face-colour path) and is part of the core dependencies.
+> The offline renders under `renders/` require `matplotlib` (`.[mfg]` or `.[all]`).
 
-### 30 秒进化一把
+### Evolve in 30 seconds
 
 ```bash
-# CPU 模式 (默认)
+# CPU mode (default)
 python -m forgecraft.main --population 20 --generations 10
 
-# GPU 模式 (需要 CUDA)
+# GPU mode (requires CUDA)
 python -m forgecraft.main --cuda --population 50 --generations 50
 
-# 导出制造文件: STL / STEP / 3MF / URDF / BOM + 制造性报告
+# Export manufacturing files: STL / STEP / 3MF / URDF / BOM + manufacturability report
 python -m forgecraft.main --generations 100 --export --export-dir design_output
 
-# 列出可用的零件箱 / 任务
+# List available part catalogs / tasks
 python -m forgecraft.main --list-catalogs
 python -m forgecraft.main --list-tasks
 ```
 
-### 从已有 best_body.json 单独导出
+### Export from an existing best_body.json
 
 ```bash
-# 输出: STL / URDF / BOM / manufacturability.json / body.json
-# --catalog 需与生成该形态时所用零件箱一致, 否则质量与材料估算会失真
+# Output: STL / URDF / BOM / manufacturability.json / body.json
+# --catalog must match the catalog used to generate the body, otherwise mass and
+# material estimates are distorted
 python -m forgecraft.manufacturing --body-file design_output/best_body.json --catalog speedster
 
-# 输出目录默认 design_output, 可用 --output 指定
+# The output directory defaults to design_output; use --output to override
 python -m forgecraft.manufacturing --body-file design_output/best_body.json --catalog speedster --output out
 ```
 
-需要 **STEP / DXF 工程图 / GLB / 渲染图 / 生产包** 时，走 Python API 的增强导出链路
-（`examples/demo_robot/` 即由该链路生成）：
+For **STEP / DXF drawings / GLB / renders / production package**, use the enhanced export
+path in the Python API (`examples/demo_robot/` was generated this way):
 
 ```python
 from forgecraft.manufacturing import export_all_enhanced
@@ -81,188 +82,192 @@ export_all_enhanced(body_data, catalog_specs, "design_output")
 
 ---
 
-## 示例产物
+## Example artifacts
 
-`examples/demo_robot/` 是一次进化（第 89 代）的交付物快照，用于展示**几何建模与制造导出链路**：
+`examples/demo_robot/` is a snapshot of a single evolutionary run (generation 89), included to
+demonstrate the **geometry modelling and manufacturing export** path:
 
-| 文件 | 说明 |
-|------|------|
-| `best_body.json` | 最佳形态（25 零件 / 24 关节；零件树 + 关节定义） |
-| `evolution_history.json` | 逐代适应度记录 |
-| `gen89_ind005_report.md` | 制造性报告（含可制造性评分与诊断告警） |
-| `gltf/gen89.glb` | 装配体 glTF 2.0 二进制（任意 glTF 查看器可打开） |
-| `gltf/gen89_exploded.glb` | 爆炸视图模型 |
-| `renders/` | 13 张离线渲染图（7 视角 + 3 视角论文图，各有正常/爆炸两版） |
-| `parts_showcase/` | 参数化零件特写图（**静态插图**：由仓库外的辅助脚本生成，无法由本仓库代码复现） |
-| `bom.json` / `manufacturability.json` | 材料清单（5.244 kg / $157.31）+ 可制造性评分（总分 0.9925 / 可制造性 0.70） |
-| `3d_viewer.html` | 单文件网页查看器（浏览器直接打开，需外部 glTF 场景） |
+| File | Description |
+|------|-------------|
+| `best_body.json` | Best morphology (25 parts / 24 joints; part tree + joint definitions) |
+| `evolution_history.json` | Per-generation fitness record |
+| `gen89_ind005_report.md` | Manufacturability report (score + diagnostic warnings) |
+| `gltf/gen89.glb` | Assembly glTF 2.0 binary (opens in any glTF viewer) |
+| `gltf/gen89_exploded.glb` | Exploded-view model |
+| `renders/` | 13 offline renders (7 views + 3 paper views, each in normal and exploded variants) |
+| `parts_showcase/` | Parameterised part close-ups (**static images**: produced by an auxiliary script outside this repository, not reproducible from the code here) |
+| `bom.json` / `manufacturability.json` | Bill of materials (5.244 kg / $157.31) + manufacturability score (overall 0.9925 / manufacturability 0.70) |
+| `3d_viewer.html` | Single-file web viewer (open directly in a browser; requires an external glTF scene) |
 
-> ⚠️ 该快照展示的是**形态-控制协同进化的产物**：fitness 12954.87，含
-> `speed` 2497.80、`displacement` 10452.36 等非零运动分量，**8 个驱动关节**，
-> 根节点带自由关节（`<freejoint/>`），位移 / 速度奖励项能正常收到信号。
-> 但注意其 120 对零件碰撞、11 条异常关节范围，以及**三处互不相等的质量估计**
-> （5.244 / 6.233 / 7.005 kg），说明流水线产出的仍是一个**原型级形态**，
-> 不是工程级设计。参见文末[已知限制](#已知限制)。
+> ⚠️ This snapshot is the **product of morphology-control co-evolution**: fitness 12954.87,
+> including non-zero motion terms such as `speed` 2497.80 and `displacement` 10452.36,
+> **8 actuated joints**, and a free joint on the root (`<freejoint/>`), so the displacement /
+> velocity rewards do receive a signal.
+> Note however its 120 part-part collision pairs, 11 anomalous joint ranges, and
+> **three mutually inconsistent mass estimates** (5.244 / 6.233 / 7.005 kg) — the pipeline
+> still produces a **prototype-grade morphology**, not an engineering-grade design.
+> See [Known limitations](#known-limitations).
 
-![装配渲染](examples/demo_robot/renders/gen89_all_isometric.png)
+![Assembly render](examples/demo_robot/renders/gen89_all_isometric.png)
 
-![爆炸视图](examples/demo_robot/renders/gen89_exploded_paper_main_exploded.png)
+![Exploded view](examples/demo_robot/renders/gen89_exploded_paper_main_exploded.png)
 
 ---
 
-## 核心能力
+## Core capabilities
 
 ```
 ┌──────────┐    ┌──────────┐    ┌──────────┐    ┌──────────┐    ┌──────────┐
-│ 形态生成  │ →  │ GNN 编码 │ →  │ PPO 训练 │ →  │ 物理仿真 │ →  │ 制造导出  │
-│ catalog   │    │ encoder  │    │ policy   │    │ MuJoCo   │    │ STL/URDF │
-│ generator │    │ batch    │    │ rollout  │    │ Genesis  │    │ STEP/BOM │
+│ Morph    │ →  │ GNN      │ →  │ PPO      │ →  │ Physics  │ →  │ Mfg.     │
+│ generate │    │ encoding │    │ training │    │ sim      │    │ export   │
+│ catalog  │    │ encoder  │    │ policy   │    │ MuJoCo   │    │ STL/URDF │
+│ generator│    │ batch    │    │ rollout  │    │ Genesis  │    │ STEP/BOM │
 └──────────┘    └──────────┘    └──────────┘    └──────────┘    └──────────┘
       ↑                               │                               │
-      │         进化引擎 (NSGA-II + MAP-Elites + 课程学习)             │
+      │        Evolution engine (NSGA-II + MAP-Elites + curriculum)    │
       └───────────────────────────────┴───────────────────────────────┘
 ```
 
-| 功能 | 描述 |
+| Capability | Description |
 |------|------|
-| **形态自动设计** | 从零件箱 (catalog) 组装任意拓扑的机械形态 |
-| **GNN 形态编码** | 图神经网络将形态编码为固定维度向量 |
-| **PPO 强化学习** | 形态条件 Actor/Critic 策略训练（每个个体在其评估预算内独立训练，见已知限制） |
-| **物理仿真** | MuJoCo (CPU)；`genesis` 后端为可选依赖，本仓库未附带性能基准数据 |
-| **多目标进化** | NSGA-II Pareto 前沿 + MAP-Elites 质量多样性 |
-| **制造导出** | STL / STEP AP242（镶嵌几何）/ DXF 工程图 / URDF / ONNX / BOM / GLB / 生产包 |
-| **错误恢复** | 原子断点 + 6 级降级保护 |
-| **HPO 自动优化** | Optuna TPE + Bayesian GP 自动调参 |
+| **Automatic morphology design** | Assembles arbitrary-topology mechanical bodies from a part catalog |
+| **GNN morphology encoding** | Graph neural network encodes a morphology into a fixed-dimension vector |
+| **PPO reinforcement learning** | Morphology-conditioned actor/critic training (each individual is trained independently within its own evaluation budget; see Known limitations) |
+| **Physics simulation** | MuJoCo (CPU); the `genesis` backend is an optional dependency and this repository ships no performance benchmarks for it |
+| **Multi-objective evolution** | NSGA-II Pareto front + MAP-Elites quality-diversity |
+| **Manufacturing export** | STL / STEP AP242 (tessellated) / DXF drawings / URDF / ONNX / BOM / GLB / production package |
+| **Crash recovery** | Atomic checkpoints + six-level degradation |
+| **Automatic HPO** | Optuna TPE + Bayesian GP |
 
 ---
 
-## 架构
+## Architecture
 
 ```
 forgecraft/
-├── core/              # 形态建模 + 零件箱 + 生成器
-│   ├── morphology.py      MechanicalBody / Part / Joint 数据结构
-│   ├── catalog.py         零件箱 (电机/杆材/轮子/脚...)
-│   ├── generator.py       随机形态生成器
-│   ├── loader.py          零件箱 & 任务加载
-│   └── validation.py      运行时参数校验
+├── core/              # morphology modelling + part catalogs + generator
+│   ├── morphology.py      MechanicalBody / Part / Joint data structures
+│   ├── catalog.py         part catalog (motors / rods / wheels / feet ...)
+│   ├── generator.py       random morphology generator
+│   ├── loader.py          catalog & task loading
+│   └── validation.py      runtime parameter validation
 │
-├── rl/                # 强化学习
-│   ├── encoder.py         GNN 形态编码器 (消息传递 + 注意力)
-│   ├── ppo.py             PPO 训练器 (PPOBuffer + advantage 计算)
-│   ├── morph_transfer.py  形态迁移学习 (MorphConditionalActor/Critic)
-│   ├── pretrain.py        编码器预训练 (SimCLR 对比学习)
-│   ├── batch_encoder.py   批量 GNN 编码器
-│   ├── batch_ppo.py       批量 PPO rollout (借鉴 CleanRL)
-│   ├── incremental_encoder.py 增量 GNN 编码 (变异局部重计算)
-│   └── env.py             MuJoCo 强化学习环境
+├── rl/                # reinforcement learning
+│   ├── encoder.py         GNN morphology encoder (message passing + attention)
+│   ├── ppo.py             PPO trainer (PPOBuffer + advantage computation)
+│   ├── morph_transfer.py  morphology transfer learning (MorphConditionalActor/Critic)
+│   ├── pretrain.py        encoder pre-training (SimCLR contrastive)
+│   ├── batch_encoder.py   batched GNN encoder
+│   ├── batch_ppo.py       batched PPO rollout (inspired by CleanRL)
+│   ├── incremental_encoder.py incremental GNN encoding (recompute only mutated parts)
+│   └── env.py             MuJoCo RL environment
 │
-├── evolution/         # 进化引擎
-│   ├── loop.py            进化主循环 (EvolutionLoop)
-│   ├── breeder.py         种群繁殖器 (选择 + 交叉 + 变异)
-│   ├── evaluator.py       种群评估器 (UCB 渐进式预算)
-│   ├── operators.py       遗传算子 (变异/交叉 + 10+ 变异子)
-│   ├── selection.py       选择算子 (精英/锦标赛/Pareto)
-│   ├── adaptive_mutation.py 自适应变异 (多样性驱动)
-│   ├── map_elites.py      MAP-Elites 质量多样性
-│   ├── hyperparam_opt.py  超参数优化 (Optuna)
-│   ├── recovery.py        错误恢复 (原子断点 + 6 级降级)
-│   └── distributed.py     分布式评估 (Ray + 多进程)
+├── evolution/         # evolution engine
+│   ├── loop.py            main evolution loop (EvolutionLoop)
+│   ├── breeder.py         population breeder (selection + crossover + mutation)
+│   ├── evaluator.py       population evaluator (UCB progressive budget)
+│   ├── operators.py       genetic operators (crossover/mutation + 10+ mutation types)
+│   ├── selection.py       selection operators (elitism / tournament / Pareto)
+│   ├── adaptive_mutation.py diversity-driven adaptive mutation
+│   ├── map_elites.py      MAP-Elites quality-diversity
+│   ├── hyperparam_opt.py  hyper-parameter optimisation (Optuna)
+│   ├── recovery.py        crash recovery (atomic checkpoint + 6-level degradation)
+│   └── distributed.py     distributed evaluation (Ray + multiprocessing)
 │
-├── simulation/        # 物理仿真
-│   ├── builder.py         MuJoCo MJCF 场景构建
-│   ├── terrain_curriculum.py 地形课程学习
-│   ├── genesis_backend.py Genesis GPU 后端
-│   └── backend_registry.py  多后端注册表
+├── simulation/        # physics simulation
+│   ├── builder.py         MuJoCo MJCF scene construction
+│   ├── terrain_curriculum.py terrain curriculum learning
+│   ├── genesis_backend.py Genesis GPU backend
+│   └── backend_registry.py  multi-backend registry
 │
-├── evaluation/        # 评估指标
-│   ├── fitness.py         多目标适应度 (速度/能耗/稳定性/...)
-│   ├── metrics.py         制造性评估指标
-│   └── gpu_engine.py      GPU 加速评估引擎
+├── evaluation/        # evaluation metrics
+│   ├── fitness.py         multi-objective fitness (speed / energy / stability / ...)
+│   ├── metrics.py         manufacturability metrics
+│   └── gpu_engine.py      GPU-accelerated evaluation engine
 │
-├── geometry/          # 参数化几何 (产品级建模)
-│   ├── parametric.py      9 种零件参数化生成器 (电机/轴承/底盘/弹簧/脚/电池...)
-│   ├── materials.py       PBR 材质预设 (碳纤维 / 7075 铝 / 铬钢 / LiPo / TPU)
-│   ├── gltf_scene.py      glTF 2.0 导出 (正常 / 爆炸双模式)
-│   ├── exploded.py        爆炸图层级展开
-│   └── pbr_renderer.py    离线渲染 (matplotlib 3D + 逐面 PBR 近似着色, 默认 250 DPI)
+├── geometry/          # parametric geometry (product-grade modelling)
+│   ├── parametric.py      9 parametric part generators (motor / bearing / chassis / spring / foot / battery ...)
+│   ├── materials.py       PBR material presets (carbon fibre / 7075 aluminium / chrome steel / LiPo / TPU)
+│   ├── gltf_scene.py      glTF 2.0 export (normal / exploded)
+│   ├── exploded.py        exploded-view hierarchy expansion
+│   └── pbr_renderer.py    offline rendering (matplotlib 3D + per-face PBR approximation, 250 DPI)
 │
-├── analysis/          # 有限元 / 等几何分析 (IGA)
-│   ├── fea.py             结构有限元 (应力 / 模态)
-│   ├── iga_*.py           等几何分析 (热 / 流体 / 断裂 / 多物理场)
-│   └── topology.py        拓扑优化
+├── analysis/          # finite element / isogeometric analysis (IGA)
+│   ├── fea.py             structural FEA (stress / modal)
+│   ├── iga_*.py           isogeometric analysis (thermal / fluid / fracture / multiphysics)
+│   └── topology.py        topology optimisation
 │
-├── cam/               # 增材制造前处理
-│   ├── slicer.py          切片引擎
-│   ├── infill/            填充图案 (gyroid / honeycomb / lightning ...)
-│   └── gcode_writer.py    G-code 输出
+├── cam/               # additive manufacturing pre-processing
+│   ├── slicer.py          slicing engine
+│   ├── infill/            infill patterns (gyroid / honeycomb / lightning ...)
+│   └── gcode_writer.py    G-code output
 │
-├── manufacturing/     # 制造导出
-│   ├── __init__.py           导出总入口 (export_all / export_all_enhanced)
-│   ├── step_exporter.py      STEP AP242 装配体导出 (镶嵌三角面, 非解析 B-rep)
-│   ├── drawing_generator.py  2D 工程图 (DXF + 公差标注)
-│   ├── interference_checker.py 零件干涉 / 配合检查
-│   ├── production_packager.py  一体化交付包 (ZIP)
-│   ├── realtime_feedback.py  实时制造性反馈 (进化中嵌入)
-│   └── onnx_deploy.py        ONNX 部署验证
+├── manufacturing/     # manufacturing export
+│   ├── __init__.py            export entry points (export_all / export_all_enhanced)
+│   ├── step_exporter.py       STEP AP242 assembly export (tessellated triangles, not analytic B-rep)
+│   ├── drawing_generator.py   2D drawings (DXF + tolerance annotations)
+│   ├── interference_checker.py part interference / fit checking
+│   ├── production_packager.py  one-shot deliverable bundle (ZIP)
+│   ├── realtime_feedback.py   real-time manufacturability feedback (embedded in evolution)
+│   └── onnx_deploy.py         ONNX deployment validation
 │
-├── knowledge/         # 知识存储 (关系 / 图 / 向量)
-├── llm/               # LLM 辅助设计 (Agent + 子代理)
+├── knowledge/         # knowledge store (relational / graph / vector)
+├── llm/               # LLM-assisted design (agent + sub-agents)
 │
-├── experiment/        # 实验管理
-│   └── management.py      实验追踪 + 对比 + 实验清单
+├── experiment/        # experiment management
+│   └── management.py      experiment tracking + comparison + experiment manifest
 │
-├── testing/           # 测试
-│   ├── test_suite.py      核心单元测试
-│   └── integration/       集成测试 (端到端进化 / 制造导出)
+├── testing/           # tests
+│   ├── test_suite.py      core unit tests
+│   └── integration/       integration tests (end-to-end evolution / manufacturing export)
 │
-├── config.py          # 全局配置 (SimConfig / RLConfig / EvolutionConfig)
-├── main.py            # CLI 入口
-└── dashboard*.py      # Web 可视化仪表盘
+├── config.py          # global configuration (SimConfig / RLConfig / EvolutionConfig)
+├── main.py            # CLI entry point
+└── dashboard*.py      # web visualisation dashboard
 ```
 
 ---
 
-## CLI 参数
+## CLI options
 
-常用参数（完整列表见 `python -m forgecraft.main --help`）：
+Common options (full list via `python -m forgecraft.main --help`):
 
 ```
 python -m forgecraft.main [OPTIONS]
 
-  --generations N         进化代数 (默认: 10)
-  --population N          种群规模 (默认: 16)
-  --elites N              精英保留数 (默认: 3)
-  --cuda                  启用 GPU 加速
-  --workers N             并行进程数 (默认: 4)
-  --catalog NAME          零件箱 (默认: primitives)
-  --task NAME             任务 (默认: speed)
-  --seed SEED             随机种子 (默认: 42)
-  --output DIR            结果输出目录
-  --export                导出制造文件 (STL / STEP / 3MF / URDF / BOM)
-  --export-dir DIR        导出目录 (默认: design_output)
-  --quality LEVEL         几何精度 low|medium|high|ultra (默认: high)
-  --resume PATH           从断点恢复
-  --checkpoint-every N    每 N 代自动保存 (默认: 5)
-  --curriculum            启用课程学习
-  --pretrain              预训练编码器 (SimCLR)
-  --map-elites            启用 MAP-Elites
-  --hpo                   超参数优化
-  --distributed           分布式计算 (Ray)
-  --experiment-name NAME  实验追踪
-  --turbo                 极速模式 (torch.compile)
-  --quick                 快速测试
-  --dashboard             Web 仪表盘
+  --generations N         generations (default: 10)
+  --population N          population size (default: 16)
+  --elites N              elites retained (default: 3)
+  --cuda                  enable GPU acceleration
+  --workers N             parallel worker processes (default: 4)
+  --catalog NAME          part catalog (default: primitives)
+  --task NAME             task (default: speed)
+  --seed SEED             random seed (default: 42)
+  --output DIR            result output directory
+  --export                export manufacturing files (STL / STEP / 3MF / URDF / BOM)
+  --export-dir DIR        export directory (default: design_output)
+  --quality LEVEL         geometric precision low|medium|high|ultra (default: high)
+  --resume PATH           resume from a checkpoint
+  --checkpoint-every N    autosave every N generations (default: 5)
+  --curriculum            enable curriculum learning
+  --pretrain              pre-train the encoder (SimCLR)
+  --map-elites            enable MAP-Elites
+  --hpo                   hyper-parameter optimisation
+  --distributed           distributed computation (Ray)
+  --experiment-name NAME  experiment tracking
+  --turbo                 turbo mode (torch.compile)
+  --quick                 quick test
+  --dashboard             web dashboard
 ```
 
-> `--catalog` 默认值为 `primitives`；`examples/demo_robot/` 使用的是 `speedster` 零件箱，
-> 复现该快照时需显式指定。
+> `--catalog` defaults to `primitives`; `examples/demo_robot/` uses the `speedster` catalog,
+> which must be passed explicitly when reproducing that snapshot.
 
 ---
 
-## 配置
+## Configuration
 
-所有参数通过 dataclass 集中管理 (`forgecraft/config.py`)：
+All parameters are centralised in dataclasses (`forgecraft/config.py`):
 
 ```python
 from forgecraft.config import EvolutionConfig, RLConfig, SimConfig
@@ -288,18 +293,18 @@ sim = SimConfig(
 
 ---
 
-## 编程 API
+## Python API
 
 ```python
 from forgecraft.evolution.loop import EvolutionLoop
 from forgecraft.config import EvolutionConfig, TaskConfig
 from forgecraft.core.loader import load_catalog, load_task
 
-# 1. 加载零件箱和任务
+# 1. Load a catalog and a task
 catalog = load_catalog("primitives")
 task = load_task("speed").to_task_config()
 
-# 2. 创建进化循环
+# 2. Create the evolution loop
 loop = EvolutionLoop(
     evo_config=EvolutionConfig(population_size=30),
     task_config=task,
@@ -308,29 +313,30 @@ loop = EvolutionLoop(
     enable_map_elites=True,
 )
 
-# 3. 进化
+# 3. Evolve
 loop.initialize_population()
 loop.run(n_generations=100)
 
-# 4. 导出
+# 4. Export
 from forgecraft.manufacturing import export_from_evolution_loop
 export_from_evolution_loop(loop, output_dir="design_output")
 ```
 
 ---
 
-## 后端切换
+## Switching backends
 
 ```bash
-# MuJoCo CPU (默认)
+# MuJoCo CPU (default)
 FORGECRAFT_BACKEND=mujoco python -m forgecraft.main
 
-# Genesis GPU 后端 (可选, 需要 Python < 3.14)
+# Genesis GPU backend (optional, requires Python < 3.14)
 pip install genesis-world
 FORGECRAFT_BACKEND=genesis python -m forgecraft.main --cuda
 ```
 
-代码切换：
+Programmatic switching:
+
 ```python
 from forgecraft.simulation.backend_registry import BackendRegistry
 print(BackendRegistry.get_status())
@@ -339,21 +345,21 @@ evaluator = BackendRegistry.create_evaluator("genesis", ...)
 
 ---
 
-## 测试
+## Tests
 
-测试分为两套：`forgecraft/testing/`（核心单元 + 集成）与 `tests/`（模块级单元测试）。
+Two suites: `forgecraft/testing/` (core unit + integration) and `tests/` (module-level unit tests).
 
 ```bash
-# 全量回归（两套一起，424 项）
+# Full regression (both suites, 424 items)
 pytest
 
-# 仅核心单元测试
+# Core unit tests only
 pytest forgecraft/testing/test_suite.py -v
 
-# 仅集成测试
+# Integration tests only
 pytest forgecraft/testing/integration/ -v
 
-# 跳过慢速用例
+# Skip slow cases
 pytest -m "not slow"
 ```
 
@@ -362,34 +368,35 @@ pytest -m "not slow"
 ## Docker
 
 ```bash
-# CPU 版本
+# CPU image
 docker compose up forgecraft
 
-# GPU 版本 (需要 nvidia-container-toolkit)
+# GPU image (requires nvidia-container-toolkit)
 docker compose up gpu
 
-# 快速跑一次
+# One quick run
 docker compose run forgecraft --quick
 ```
 
 ---
 
-## 系统要求
+## System requirements
 
-| 组件 | 最低 | 推荐 |
+| Component | Minimum | Recommended |
 |------|------|------|
 | Python | 3.10+ | 3.12 |
-| GPU | 无 (CPU) | RTX 3060+ / 8GB VRAM |
+| GPU | none (CPU) | RTX 3060+ / 8 GB VRAM |
 | RAM | 8 GB | 32 GB+ |
-| MuJoCo | 3.0+ | 最新 |
-| OS | Windows/Linux/Mac | Linux (CUDA) |
+| MuJoCo | 3.0+ | latest |
+| OS | Windows/Linux/macOS | Linux (CUDA) |
 
-### 验证环境（论文结果所用组合）
+### Validated environment (the combination used for the paper)
 
-依赖只给出区间上界，不锁死具体小版本；下列组合是论文实验实际运行并验证过的版本。
-若复现时遇到仿真行为差异，请先对齐这些版本：
+Dependencies declare upper bounds rather than pinning exact patch versions. The combination
+below is the one the paper's experiments actually ran on; align these versions first if you
+observe differences in simulation behaviour:
 
-| 包 | 实测版本 |
+| Package | Validated version |
 |------|------|
 | Python | 3.12.13 |
 | mujoco | 3.9.0 |
@@ -398,19 +405,22 @@ docker compose run forgecraft --quick
 | trimesh | 5.1.0 |
 | gymnasium | 1.3.0 |
 
-> 注意：`mujoco` 大版本升级会改变 `mjModel` 的 arena 计算方式。本项目不再输出
-> `<size>` 元素，arena 由模型自动计算（单实例约 13 MB）；若改动此处，务必重新
-> 验证并行评估不再出现 `engine error: Could not allocate memory`。
+> Note: a major MuJoCo upgrade changes how `mjModel` sizes its arena. This project no longer
+> emits a `<size>` element; the arena is computed from the model (about 13 MB per instance).
+> If you change that, re-verify that parallel evaluation no longer raises
+> `engine error: Could not allocate memory`.
 
 ---
 
-## 可选：标准件库
+## Optional: standard-parts library
 
-`scripts/` 下的 `extract_nopscad_dimensions.py` 等脚本可从 [NopSCADlib](https://github.com/nophead/NopSCADlib)
-提取标准件（螺丝 / 螺母 / 轴承）尺寸并生成 STL 网格。
+Scripts under `scripts/` such as `extract_nopscad_dimensions.py` can extract standard-part
+dimensions (screws / nuts / bearings) from [NopSCADlib](https://github.com/nophead/NopSCADlib)
+and generate STL meshes.
 
-该库以 **GPL-3.0** 分发，与本项目的 MIT 许可不兼容，因此**未包含在本仓库内**。
-如需使用请自行获取（生成网格还需安装 [OpenSCAD](https://openscad.org/)）：
+That library is distributed under **GPL-3.0**, which is incompatible with this project's MIT
+licence, and is therefore **not bundled here**. Fetch it yourself if needed (generating meshes
+also requires [OpenSCAD](https://openscad.org/)):
 
 ```bash
 git clone https://github.com/nophead/NopSCADlib.git
@@ -418,181 +428,211 @@ git clone https://github.com/nophead/NopSCADlib.git
 
 ---
 
-## 已知限制
+## Known limitations
 
-本节如实列出当前版本的已知缺陷与范围边界。这些是**明确记录**的限制，而非未知问题。
+This section lists the known defects and scope boundaries of the current version as they stand.
+They are **explicitly recorded** limitations, not unknown issues.
 
-> **已修复：根节点缺失自由关节。** 早期版本中 `forgecraft/simulation/builder.py`
-> 为根 body 只输出 `<body name="..." pos="...">`，**没有** `<freejoint/>`
-> （该元素仅出现在降级路径 `_build_fallback_xml()` 中），导致根节点被焊死在世界坐标系：
-> 编译后自由度只等于内部关节数，`framepos` 质心传感器的 z 分量恒定，
-> `_com_z < fall_height` 形式的终止条件永不触发，`displacement` / `speed` / `velocity`
-> 奖励项恒为 0，搜索因此拿不到任何运动信号。
+> **Fixed: missing free joint on the root body.** In earlier versions
+> `forgecraft/simulation/builder.py` emitted only `<body name="..." pos="...">` for the root,
+> **without** `<freejoint/>` (that element appeared only in the fallback path
+> `_build_fallback_xml()`), so the root was welded to the world frame: after compilation the
+> degrees of freedom equalled the number of internal joints, the z component of the `framepos`
+> centre-of-mass sensor was constant, the termination condition `_com_z < fall_height` never
+> fired, and the `displacement` / `speed` / `velocity` reward terms were identically zero — the
+> search received no locomotion signal at all.
 >
-> 本版本已在根 body 注入 `<freejoint/>`。实测：6 零件 / 5 声明关节（2 铰链 + 3 固定）
-> 的体编译后 `nq = 9, nv = 8`（自由关节占 7 个 qpos / 6 个 dof），首关节
-> `type=free qposadr=0 dofadr=0`，铰链分别位于 `qposadr = 7, 8`；
-> 在 300 步无动作 rollout 中质心 z 由 0.476 降至 0.191（Δ = −0.286 m）、
-> 质心 x 位移 0.064 m，跌落终止在第 299 步触发。修复前这些量全为 0。
+> This version injects `<freejoint/>` into the root body. Measured: a 6-part body with
+> 5 declared joints (2 hinge + 3 fixed) compiles to `nq = 9, nv = 8` (the free joint accounts
+> for 7 qpos / 6 dof), with the first joint `type=free qposadr=0 dofadr=0` and the hinges at
+> `qposadr = 7, 8`; in a 300-step action-free rollout the centre-of-mass z drops from 0.476 to
+> 0.191 (Δ = −0.286 m), the centre-of-mass x moves 0.064 m, and the fall termination triggers at
+> step 299. Before the fix all of these quantities were zero.
 >
-> 该缺陷同时掩盖了 `rl/env.py` 中两处错误，此处一并修复：`step()` 原先把
-> `sensordata` 得到的 numpy 标量比较结果直接当作布尔量返回，`truncated` 因而为
-> `np.bool_` 而非 Python `bool`（违反 Gymnasium 契约）；`reset()` 原先用关节索引
-> 去改写 `qpos`，在有自由关节时会把基座位置与四元数一起扰动（关节索引与 qpos
-> 索引不再对应）。现在 `reset()` 按 `jnt_qposadr` 寻址并跳过自由/球形关节，
-> `step()` 显式返回 Python `bool`。
+> The same defect masked two errors in `rl/env.py`, fixed here as well: `step()` compared
+> NumPy scalars obtained from `sensordata` and returned the result directly as a boolean, so
+> `truncated` was `np.bool_` rather than a Python `bool` (violating the Gymnasium contract);
+> `reset()` rewrote `qpos` using joint indices, which with a free joint perturbs the base
+> position and quaternion together (joint indices no longer match qpos indices). `reset()` now
+> addresses elements through `jnt_qposadr` and skips free/ball joints, and `step()` explicitly
+> returns Python `bool`.
 >
-> **端到端验证**：修复后重跑完整进化（`--catalog speedster --task speed
-> --population 32 --generations 100 --seed 42`），产出的 `examples/demo_robot/`
-> 快照 fitness = 12954.87，其中 `speed` = 2497.80、`displacement` = 10452.36
-> 均为**非零**（修复前这两项恒为 0，只有 `upright` 非零）；自动种子也首次
-> 找到含 **8 个驱动关节** 的形态，而不再是「0 驱动关节」。
+> **End-to-end verification**: after the fix a full run was repeated
+> (`--catalog speedster --task speed --population 32 --generations 100 --seed 42`); the
+> resulting `examples/demo_robot/` snapshot has fitness = 12954.87 with `speed` = 2497.80 and
+> `displacement` = 10452.36 both **non-zero** (before the fix both were always zero and only
+> `upright` was non-zero); the automatic seed also found, for the first time, a morphology with
+> **8 actuated joints** rather than "0 actuated joints".
 
-### 1. 每个个体独立训练策略，而非共享单一策略
+### 1. Each individual trains its own policy; there is no shared policy
 
-进化循环中每次个体评估都会新建一个 `PPOTrainer`（可经 `prev_trainer_state`
-继承上一代状态），并在该个体自身的评估预算内做 PPO 更新。
-因此**不存在**一个跨拓扑泛化的单一策略网络；GNN 形态编码提供的是
-条件输入，而非共享的通用控制器。跨拓扑零样本迁移属于未来工作。
+Every individual evaluation constructs a new `PPOTrainer` (optionally inheriting the previous
+trainer state via `prev_trainer_state`) and performs PPO updates within that individual's own
+evaluation budget. There is therefore **no** single policy network that generalises across
+topologies; the GNN morphology encoding provides a conditioning input, not a shared universal
+controller. Cross-topology zero-shot transfer is future work.
 
-### 2. 演示形态仍是原型级，不是工程级设计
+### 2. The demo morphology is prototype-grade, not an engineering design
 
-`examples/demo_robot/gen89_ind005_report.md` 记录的 gen89 个体：
+The gen89 individual recorded in `examples/demo_robot/gen89_ind005_report.md`:
 
-| 项目 | 数值 |
+| Item | Value |
 |------|------|
-| 零件 / 关节 | 25 / 24 |
-| 驱动关节（`actuated > 0.5`） | 8 |
-| 适应度 / 速度 / 位移分量 | 12954.87 / 2497.80 / 10452.36 |
-| 总质量 | 6.233 kg |
-| 可制造性总分 / 可制造性得分 | 0.9925 / 0.70 |
-| 零件间碰撞对 | 120 |
-| 关节范围告警 | 11 条（6 条塌缩为 `[0, 0]`，5 条跨度超过 4π rad，最大 888.18 rad） |
-| BOM 成本 / 报告成本 | $157.31 / $442.11（两处用不同公式，见下） |
-| 3D 打印耗时 / 耗材 | 85.0 h / 2862 g |
+| Parts / joints | 25 / 24 |
+| Actuated joints (`actuated > 0.5`) | 8 |
+| Fitness / speed / displacement | 12954.87 / 2497.80 / 10452.36 |
+| Total mass | 6.233 kg |
+| Manufacturability overall / manufacturability score | 0.9925 / 0.70 |
+| Part-part collision pairs | 120 |
+| Joint-range warnings | 11 (6 collapsed to `[0, 0]`, 5 spanning more than 4π rad, max 888.18 rad) |
+| BOM cost / report cost | $157.31 / $442.11 (two different formulas; see below) |
+| 3D-print time / filament | 85.0 h / 2862 g |
 
-> 注：同一个形态的**质量出现三个互不相等的数字** —— `bom.json` 给 5.244 kg、
-> 制造性报告给 6.233 kg、`manufacturability.json` 的 `torque_budget.total_mass`
-> 给 7.005 kg；成本同样不一致（$157.31 vs $442.11）。三处各自按不同公式
-> 由包围盒或零件参数推算体积与单价，代码里没有对账。我们如实列出全部，
-> 而不是挑最好看的那个。
+> Note: the **same morphology yields three unequal mass figures** — `bom.json` reports
+> 5.244 kg, the manufacturability report 6.233 kg, and `torque_budget.total_mass` in
+> `manufacturability.json` 7.005 kg; the costs are inconsistent in the same way
+> ($157.31 vs $442.11). Each site derives volume and unit price from bounding boxes or part
+> parameters with its own formula, and the code never reconciles them. We list all of them
+> rather than quoting the most favourable one.
 
-**为什么它仍是原型级**：适应度函数的权重使搜索偏向"能跑起来"，代价是
-零件互相穿插（120 对碰撞）、关节限位被推到无物理意义的大范围（如 888 rad），
-总质量与成本也偏高。这不影响流水线本身的可用性——它恰恰说明**适应度函数
-尚未包含自碰撞惩罚与关节限位的物理合理性约束**，该部分属于未来工作。
-解读该形态时请把它当作"链路贯通 + 搜索能拿到运动信号"的证据，
-而不是"进化出了性能优异的机器人"的证据。
+**Why it is still prototype-grade**: the fitness weights bias the search toward "being able to
+move", at the cost of parts interpenetrating (120 collision pairs), joint limits pushed to
+physically meaningless ranges (e.g. 888 rad), and high total mass and cost. This does not
+undermine the usability of the pipeline — it shows precisely that **the fitness function does
+not yet include self-collision penalties or physical plausibility constraints on joint limits**,
+which is future work. Read this morphology as evidence that "the pipeline is connected end to
+end and the search receives a locomotion signal", not as evidence that "evolution produced a
+high-performance robot".
 
-### 3. STEP 导出为镶嵌几何
+### 3. STEP export is tessellated geometry
 
-`manufacturing/step_exporter.py` 输出的是 AP242 文件（`FILE_SCHEMA`
-`AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF`），几何实体为
-`TESSELLATED_ITEM` + `COORDINATES_LIST` + `TRIANGULATED_FACE`，
-即**三角网格镶嵌**，不是解析 B-rep（无 NURBS 曲面与拓扑边）。可被支持
-AP242 镶嵌的查看器打开，但无法直接用于参数化 CAD 建模。
+`manufacturing/step_exporter.py` writes an AP242 file (`FILE_SCHEMA`
+`AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF`) whose geometric entities are
+`TESSELLATED_ITEM` + `COORDINATES_LIST` + `TRIANGULATED_FACE`, i.e. a **triangle mesh
+tessellation**, not an analytic B-rep (no NURBS surfaces, no topological edges). It opens in
+viewers that support AP242 tessellation but cannot be used directly for parametric CAD
+modelling.
 
-### 4. glTF / 渲染的依赖与保真度
+### 4. glTF / rendering dependencies and fidelity
 
-- GLB 导出需要 `scipy`（trimesh 面着色 → `scipy.sparse`），已加入核心依赖；
-- `renders/` 下的图由 matplotlib 3D 生成，采用**逐面** PBR 近似着色
-  （Lambert 漫反射 + Blinn-Phong 高光 + Fresnel，视线方向固定为 +Z，三光源加权）；
-  它不是光线追踪或 IBL，属于示意级渲染，不适用于材质对比。
+- GLB export requires `scipy` (trimesh face colouring → `scipy.sparse`), already a core dependency;
+- The images under `renders/` are produced by matplotlib 3D with a **per-face** PBR
+  approximation (Lambert diffuse + Blinn-Phong specular + Fresnel, fixed view direction +Z,
+  three weighted lights); this is neither ray tracing nor IBL, so it is illustrative and
+  unsuitable for material comparison.
 
-### 5. 缺少性能基准
+### 5. No performance benchmarks
 
-本仓库**不附带**任何 FPS / 加速比基准数据。`genesis` 后端为可选依赖，
-需要单独安装并自行实测；此前文档中出现过的吞吐数字已移除。
+This repository ships **no** FPS or speed-up benchmark data. The `genesis` backend is an optional
+dependency that must be installed and measured separately; throughput figures that appeared in
+earlier documentation have been removed.
 
-### 6. `parts_showcase/` 中的插图不可复现
+### 6. Figures in `parts_showcase/` are not reproducible
 
-`examples/demo_robot/parts_showcase/` 下的三张 PNG 由仓库**外**的辅助脚本生成，
-仓库内没有任何代码路径能重新产生它们。它们仅作为静态插图保留；
-`renders/` 下的 13 张图则可由 `export_presentation_suite` / `render_paper_suite` 完整复现。
+The three PNGs under `examples/demo_robot/parts_showcase/` were produced by an auxiliary script
+**outside** this repository, and no code path here can regenerate them. They are kept as static
+illustrations only; the 13 images under `renders/` are fully reproducible via
+`export_presentation_suite` / `render_paper_suite`.
 
-### 7. 分布式评估路径的验证范围
+### 7. Scope of validation for the distributed evaluation path
 
-`forgecraft/evolution/distributed.py` 的 Ray 与 multiprocessing 两条路径均复用与
-进程内路径**同一个**评估实现（`_evaluate_body_worker_ucb`，含真实 rollout 与 PPO 更新），
-因此结果口径一致；但本仓库展示的所有结果都由进程内并行评估器产生，
-**未附带**任何 Ray 集群的实测数据。此外 `RedisTaskQueue` 仅提供任务/结果队列原语，
-未接入 `evaluate_population`，需自行实现消费端。
+Both the Ray and multiprocessing paths in `forgecraft/evolution/distributed.py` reuse the
+**same** evaluation implementation as the in-process path (`_evaluate_body_worker_ucb`,
+including real rollouts and PPO updates), so results are on the same footing; however, every
+result shown in this repository was produced by the in-process parallel evaluator and **no**
+Ray-cluster measurements are included. In addition, `RedisTaskQueue` provides only task/result
+queue primitives and is not wired into `evaluate_population`; a consumer must be implemented.
 
-### 8. FEA 在包围盒网格上求解，不是零件几何
+### 8. FEA solves on bounding-box meshes, not on part geometry
 
-`forgecraft/analysis/fea.py` 的网格划分（`surface_to_tetrahedralize`）只取零件的**包围盒**
-（`extents = bmax - bmin`）并切成规则网格，生成的体单元填满整个长方体，
-**不是对零件表面几何做四面体剖分**。因此应力 / 位移 / 安全系数只反映"与零件同外廓尺寸的
-实心块"，不能用来判断实际零件是否会断裂。`analysis/` 包下的 IGA、多物理场等模块
-同样未接入进化或制造主链路，属独立 API，未在本文结果中使用。
+The meshing in `forgecraft/analysis/fea.py` (`surface_to_tetrahedralize`) takes only the part's
+**bounding box** (`extents = bmax - bmin`) and cuts it into a regular grid; the resulting volume
+elements fill the entire cuboid, which is **not** a tetrahedralisation of the part surface.
+Stress / displacement / safety factor therefore describe "a solid block with the same outline
+dimensions as the part" and cannot be used to judge whether a real part would fracture. The IGA
+and multiphysics modules under `analysis/` are likewise not wired into the evolution or
+manufacturing main paths; they are standalone APIs and were not used for the results here.
 
-### 9. 拓扑优化的"柔度"不是力学柔度
+### 9. The "compliance" of the topology optimiser is not mechanical compliance
 
-`forgecraft/analysis/topology.py` 的 SIMP 循环**没有组装或求解** `Ku = f`
-（`scipy.sparse.linalg.spsolve` 被 import 但从未调用）。其"灵敏度"为
-`dc = -p·x^(p-1)`，只依赖密度场本身，不含位移 `u` 与单元刚度 `K0`；
-也就是说它是在体积约束下重新分配材料，**不包含任何结构力学计算**。
-返回结果中的 `compliance` 字段被硬编码为 `0.0`，不可当作柔度值引用。
+The SIMP loop in `forgecraft/analysis/topology.py` **never assembles or solves** `Ku = f`
+(`scipy.sparse.linalg.spsolve` is imported but never called). Its "sensitivity" is
+`dc = -p·x^(p-1)`, which depends only on the density field and contains neither the displacement
+`u` nor the element stiffness `K0`; in other words it redistributes material under a volume
+constraint with **no structural mechanics whatsoever**. The `compliance` field in the returned
+result is hard-coded to `0.0` and must not be cited as a compliance value.
 
-### 10. 可制造性目标项：两处缺陷、修复与选择界
+### 10. Manufacturability objective: two defects, the fix, and the selection bound
 
-v0.4.0 中该目标项对选择**完全无效**，根因不是"指标不够好"，而是两处装置缺陷：
+In v0.4.0 this objective had **no effect on selection at all**, and the root cause was not "the
+metric is not good enough" but two wiring defects:
 
-1. **评分没有梯度。** 五项检查都是阈值触发 + 封顶扣分，理论区间只有 `[0.80, 1.00]`。
-   对 21 个零件箱各采样 100 个随机机体，其中 **7 个零件箱**的评分在全部机体上完全相同；
-   扭矩检查在机体没有铰链执行器时还直接返回 `1.0`，等于给"动不了"的机体满分。
-2. **权重没有接线。** `get_weight` 只读 `reward.components`，而任务 yaml 把
-   `manufacturability` 写在 `fitness_components` / `fitness_formula`，查找必然落空，
-   聚合器静默回落到硬编码 `0.05`。yaml 中声明的 0.03（`multi_objective`）、
-   0.01（`speed_density`）从未生效。
+1. **The score had no gradient.** All five checks were threshold-triggered with capped
+   penalties, giving a theoretical range of only `[0.80, 1.00]`. Sampling 100 random bodies from
+   each of 21 catalogs, **7 catalogs** produced identical scores for every body; the torque check
+   returned `1.0` outright when a body had no hinge actuators, effectively giving full marks to
+   bodies that cannot move.
+2. **The weight was never wired up.** `get_weight` read only `reward.components`, whereas the
+   task YAMLs put `manufacturability` under `fitness_components` / `fitness_formula`, so the
+   lookup always missed and the aggregator silently fell back to a hard-coded `0.05`. The values
+   declared in YAML — 0.03 (`multi_objective`) and 0.01 (`speed_density`) — never took effect.
 
-修复后：五项检查改为连续评分（设计阈值落 0.5，留余量升向 1、越界降向 0），
-不适用的检查从加权和中剔除并重新归一化，新增独立的 `fitness_weights` 命名空间，
-回落时发出告警而不是静默。组内极差均值由 `0.0240` 升至 `0.2254`，
-常量零件箱由 `7/21` 降为 `0/21`。
+After the fix the five checks are scored continuously (nominal thresholds sit at 0.5, rising
+toward 1 with margin and falling toward 0 outside the range), inapplicable checks are dropped
+from the weighted sum and the weights renormalised, a separate `fitness_weights` namespace was
+added, and the fallback now emits a warning instead of staying silent. The mean within-group
+range rose from `0.0240` to `0.2254`, and the number of constant catalogs fell from `7/21` to
+`0/21`.
 
-**判据（界，而非阈值）。** 目标项能否改变选择，有一个可以证明的上界：一对个体的次序
-只有在 `|f_i − f_j| < w·|mfg_i − mfg_j|` 时才可能反转。因此"风险对"占比
-`A(w)`（满足上式的对数 / 总对数）就是不一致对数的严格上界，且**一代之内即可算出**，
-不需要跑反事实实验。`r = w·Δmfg/σ(fitness)` 只是它的单调代理。
-两个零件箱同权重下 `A(w)` 相差 2–6 倍（`primitives` 在 `w∈[0.05,1]` 为 6–8%，
-`parameterized_parts_v7` 为 12–48%），这正是"同一个名义权重在两个零件箱里行为不同"的原因。
-**先前版本中"r ≳ 0.4–0.5 为临界线"的说法已撤回**：`primitives` 在 `r=0.04` 就出现第一对反转，
-比所谓临界线低一个数量级，却始终不超过 120 对中的 2 对——比值能排序，但不能标定。
-复算脚本：`experiments/ablation_manufacturability/recompute_tables.py`。
+**Criterion (a bound, not a threshold).** Whether the objective can change selection has a
+provable upper bound: the ordering of a pair of individuals can only reverse when
+`|f_i − f_j| < w·|mfg_i − mfg_j|`. The share of such "at-risk" pairs, `A(w)` (satisfying pairs
+over all pairs), is therefore a strict upper bound on the number of inconsistent pairs, and it is
+**computable within a single generation** without running counterfactual experiments.
+`r = w·Δmfg/σ(fitness)` is merely a monotone proxy for it. Under the same weight, `A(w)` differs
+by a factor of 2–6 between two catalogs (`primitives` is 6–8% over `w∈[0.05,1]`,
+`parameterized_parts_v7` 12–48%), which is exactly why "the same nominal weight behaves
+differently in two catalogs". **The earlier claim that "r ≳ 0.4–0.5 is a critical line" is
+withdrawn**: `primitives` shows its first reversal at `r = 0.04`, an order of magnitude below
+that supposed line, yet never exceeds 2 of 120 pairs — the ratio can rank, but cannot calibrate.
+Recomputation script: `experiments/ablation_manufacturability/recompute_tables.py`.
 
-**仍未解决的问题。** 把权重提到界以上（`parameterized_parts_v7`，`w=0.5`，比值 0.42–1.32）
-后，三个种子的种群可制造性变化为 −0.1753 / +0.0130 / +0.0689，均值 **−0.0311**，
-跨种子极差 0.244。按观测到的组间差（σ_d = 0.128，双侧 α=0.05、功效 80%）估算，
-检出 0.05 的效应需 52 个种子（约 26 h），0.07 需 27 个（约 13.5 h）。
-因此当前 16 × 20 的预算下**效应不可检出**：既没有证据支持"提高权重即可改善进化"，
-也没有证据否定它。
+**Still unresolved.** Raising the weight above the bound (`parameterized_parts_v7`, `w=0.5`,
+ratio 0.42–1.32) moves population manufacturability by −0.1753 / +0.0130 / +0.0689 across three
+seeds, mean **−0.0311**, with a cross-seed range of 0.244. Given the observed between-group
+difference (σ_d = 0.128, two-sided α=0.05, power 80%), detecting an effect of 0.05 would require
+52 seeds (about 26 h) and 0.07 would require 27 seeds (about 13.5 h). Under the current
+16 × 20 budget the effect is therefore **undetectable**: there is neither evidence that raising
+the weight improves evolution nor evidence against it.
 
-**标量化本身是变量。** 可制造性是以加权分量进入一个标量适应度的，因为聚合器与
-NSGA-II/III 前沿构造只消费标量。若把它当作第三个帕累托目标，同一批终代种群上
-`primitives` 的非支配集为 3/16，且可制造性最高的个体（`mfg = 1.000`）适应度只排第 8——
-这是任何 `w=0.05` 的加权和都留不住、而帕累托规则会自动保留的个体。因此本文的负结果
-是关于**标量化**的，不是关于指标信息量的；三目标对照实验尚未运行。
+**Scalarisation itself is the variable.** Manufacturability enters a scalar fitness as a weighted
+component, because the aggregator and the NSGA-II/III front construction consume only scalars. If
+it were treated as a third Pareto objective, on the same final-generation populations the
+non-dominated set of `primitives` would be 3/16, and the individual with the highest
+manufacturability (`mfg = 1.000`) would rank only 8th in fitness — an individual that any
+`w=0.05` weighted sum discards but a Pareto rule retains automatically. The negative result here
+is therefore about **scalarisation**, not about the information content of the metric; the
+three-objective control experiment has not yet been run.
 
 ---
 
-## 论文引用
+## References
 
-本项目整合了以下领域的工作：
+This project builds on work in the following areas:
 
-- **强化学习** — PPO (Schulman et al. 2017), GAE (Schulman et al. 2016)
-- **图神经网络** — Message Passing GNN (Gilmer et al. 2017)
-- **进化算法** — NSGA-II (Deb et al. 2002), MAP-Elites (Mouret & Clune 2015)
-- **形态进化** — RoboGrammar (Zhao et al. 2020), EvoCraft
-- **物理仿真** — MuJoCo (Todorov et al. 2012), Genesis World (2025)
-- **制造性** — DfAM (Design for Additive Manufacturing)
+- **Reinforcement learning** — PPO (Schulman et al. 2017), GAE (Schulman et al. 2016)
+- **Graph neural networks** — Message Passing GNN (Gilmer et al. 2017)
+- **Evolutionary algorithms** — NSGA-II (Deb et al. 2002), MAP-Elites (Mouret & Clune 2015)
+- **Morphology evolution** — RoboGrammar (Zhao et al. 2020), EvoCraft
+- **Physics simulation** — MuJoCo (Todorov et al. 2012), Genesis World (2025)
+- **Manufacturability** — DfAM (Design for Additive Manufacturing)
 
 ---
 
-## 许可证
+## Licence
 
 MIT License
 
 ---
 
-**ForgeCraft** — 从零到制造，自动设计最优机械形态。
+**ForgeCraft** — from zero to manufacture, automatically designing the optimal mechanical morphology.
